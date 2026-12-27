@@ -960,6 +960,11 @@
       padding: var(--kc-3);
       touch-action: pan-x pan-y;
       overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+
+    .san-xem-pdf::-webkit-scrollbar {
+      display: none;
     }
 
     .to-xem-pdf {
@@ -2381,6 +2386,10 @@
         if (dat.length) {
             const tot = dat[0];
             const khac = dat.find(x => lechGoc(x.gocDat, tot.gocDat) > 3.2 * Math.max(dx, dy));
+            const { tyLe } = tyLeThat(sapGoc(tot.gocDat), anhNho.width, anhNho.height);
+            if (!khac && (tyLe < 1.15 || tyLe > 1.75)) {
+                return tra(false, tot.gocDat, "Khung thấy được không giống khổ giấy A4, A3. Hãy xem lại rồi bấm Cắt thủ công.", tot.diemMep);
+            }
             if (!khac) return tra(true, tot.gocDat, "Thấy bốn mép giấy rõ và có nền ở cả bốn phía.", tot.diemMep);
             goiY = tot.gocDat;
             diemGoiY = tot.diemMep;
@@ -2488,7 +2497,13 @@
                 lech[k][i] = gioiHan(lech[k][i] * ti, -tran, tran);
             }
         }
-        const TRANG = 238, DEN = 40, MAU = 1.45, BOT = 1.7;
+        // Ảnh nhoè làm mực bạc đi: lấy độ tối của phần nét đậm trên chính trang này làm mốc đen.
+        const dem = new Uint32Array(256);
+        let soMuc = 0;
+        for (let i = 0; i < n; i++) if (sang[i] < 190) { dem[Math.max(0, sang[i] | 0)]++; soMuc++; }
+        let moc = 0;
+        for (let c = 0; moc < 190 && (c += dem[moc]) < 0.12 * soMuc;) moc++;
+        const TRANG = 238, DEN = soMuc > 200 ? gioiHan(moc, 40, 105) : 40, MAU = 1.45, BOT = 1.7;
         for (let i = 0, p = 0; i < n; i++, p += 4) {
             const net = gioiHan(sang[i] + 0.9 * (sang[i] - mo[i]), 0, 255);
             const goc = Math.max(1, TRANG - sang[i]);
@@ -2511,20 +2526,157 @@
         return anh;
     }
 
-    // Lượt hai: nếp nhăn và ám xám hẹp hơn bóng đổ. Chỉ nâng sáng tối đa 22% để không xoá nét nhạt.
-    function lamPhangNepNhan(nenO, heSo, loc) {
-        let du = new Float32Array(nenO.length);
-        for (let q = 0; q < du.length; q++) du[q] = nenO[q] * heSo[q];
-        for (const [banKinh, kieu] of [[3, 1], [3, -1], [1, 0]]) {
-            du = loc(loc(du, true, banKinh, kieu), false, banKinh, kieu);
+    // Lấy giá trị lớn nhất (dau = 1) hoặc nhỏ nhất (dau = -1) trong ô vuông bán kính r, thời gian không phụ thuộc r.
+    function cucTri(s, w, h, r, dau) {
+        const ra = new Float32Array(s.length), n = 2 * r + 1;
+        const chay = (vao, kq, dai, soHang, buoc, buocHang) => {
+            const m = dai + 2 * r, v = new Float32Array(m), f = new Float32Array(m), g = new Float32Array(m);
+            for (let y = 0; y < soHang; y++) {
+                const o = y * buocHang;
+                for (let i = 0; i < m; i++) v[i] = dau * vao[o + gioiHan(i - r, 0, dai - 1) * buoc];
+                for (let i = 0; i < m; i++) f[i] = i % n ? Math.max(f[i - 1], v[i]) : v[i];
+                for (let i = m - 1; i >= 0; i--) g[i] = i === m - 1 || i % n === n - 1 ? v[i] : Math.max(g[i + 1], v[i]);
+                for (let i = 0; i < dai; i++) kq[o + i * buoc] = dau * Math.max(g[i], f[i + n - 1]);
+            }
+        };
+        chay(s, ra, w, h, 1, w);
+        chay(ra, ra, h, w, w, 1);
+        return ra;
+    }
+
+    const dongO = (s, w, h, r) => cucTri(cucTri(s, w, h, r, 1), w, h, r, -1);
+
+    // Lấp màu giấy ở chỗ có mực (m = 0) từ giấy trống gần nhất, qua các tầng nhỏ dần.
+    function lapGiay(v, m, w, h) {
+        if (w < 3 || h < 3) {
+            const t = [0, 0, 0];
+            let c = 0;
+            for (let i = 0; i < w * h; i++) {
+                c += m[i];
+                for (let k = 0; k < 3; k++) t[k] += v[3 * i + k] * m[i];
+            }
+            if (c > 0) for (let i = 0; i < w * h; i++) if (!m[i]) for (let k = 0; k < 3; k++) v[3 * i + k] = t[k] / c;
+            return v;
         }
-        for (let q = 0; q < du.length; q += 3) {
-            const cao = Math.max(du[q], du[q + 1], du[q + 2]), thap = Math.min(du[q], du[q + 1], du[q + 2]);
-            // Mảng tô màu hoặc mảng mực thì giữ nguyên.
-            if (cao < 190 || thap < cao * 0.86) continue;
-            const tang = gioiHan(750 / (du[q] + du[q + 1] + du[q + 2]), 1, 1.22);
-            for (let k = 0; k < 3; k++) heSo[q + k] *= tang;
+        const W = (w + 1) >> 1, H = (h + 1) >> 1, V = new Float32Array(3 * W * H), M = new Float32Array(W * H);
+        for (let y = 0, i = 0; y < h; y++) {
+            for (let x = 0; x < w; x++, i++) {
+                if (!m[i]) continue;
+                const j = (y >> 1) * W + (x >> 1);
+                M[j] += m[i];
+                for (let k = 0; k < 3; k++) V[3 * j + k] += v[3 * i + k] * m[i];
+            }
         }
+        for (let j = 0; j < W * H; j++) {
+            if (!M[j]) continue;
+            for (let k = 0; k < 3; k++) V[3 * j + k] /= M[j];
+            M[j] = Math.min(1, M[j]);
+        }
+        lapGiay(V, M, W, H);
+        for (let y = 0, i = 0; y < h; y++) {
+            const b = gioiHan(y / 2 - 0.25, 0, H - 1), j = Math.floor(b), fy = b - j, j2 = Math.min(H - 1, j + 1);
+            for (let x = 0; x < w; x++, i++) {
+                if (m[i] >= 1) continue;
+                const a = gioiHan(x / 2 - 0.25, 0, W - 1), t = Math.floor(a), fx = a - t, t2 = Math.min(W - 1, t + 1);
+                for (let k = 0; k < 3; k++) {
+                    const tren = V[3 * (j * W + t) + k] * (1 - fx) + V[3 * (j * W + t2) + k] * fx;
+                    const duoi = V[3 * (j2 * W + t) + k] * (1 - fx) + V[3 * (j2 * W + t2) + k] * fx;
+                    v[3 * i + k] = v[3 * i + k] * m[i] + (tren + (duoi - tren) * fy) * (1 - m[i]);
+                }
+            }
+        }
+        return v;
+    }
+
+    // Sắc của giấy dưới đèn vàng hay ánh trời đổi dần theo vị trí: khớp một mặt bậc hai, bỏ qua mực, dấu, dạ quang.
+    // Trả về hàm cho biết một ô lệch sắc giấy bao nhiêu.
+    function sacAnhSang(kenh, sang, tho, nho, toi, nx, ny) {
+        const co = i => {
+            const x = 2 * (i % nx) / nx - 1, y = 2 * Math.floor(i / nx) / ny - 1;
+            return [1, x, y, x * x, x * y, y * y];
+        };
+        const mau = [];
+        for (let i = 0, b = Math.max(1, Math.floor(nx * ny / 6000)); i < nx * ny; i += b) {
+            if (sang[i] > toi && tho[i] >= 0.95 * nho[i]) mau.push([co(i), kenh[0][i] / sang[i], kenh[2][i] / sang[i]]);
+        }
+        const tinh = (c, f) => f.reduce((t, v, k) => t + v * c[k], 0);
+        const giua = k => mau.map(m => m[k]).sort((a, b) => a - b)[mau.length >> 1];
+        const he = [1, 2].map(k => {
+            let c = [mau.length ? giua(k) : 1, 0, 0, 0, 0, 0];
+            for (let lan = 0; lan < 12 && mau.length > 200; lan++) {
+                const A = Array.from({ length: 6 }, () => new Float64Array(7));
+                // Siết dần: lượt đầu nhận chênh lệch lớn, lượt cuối chỉ còn giấy.
+                const rong = Math.max(0.03, 0.2 * Math.pow(0.8, lan));
+                for (const m of mau) {
+                    const f = m[0], t = 1 / (1 + Math.pow((m[k] - tinh(c, f)) / rong, 2)), tt = t * t;
+                    for (let a = 0; a < 6; a++) {
+                        for (let b = 0; b < 6; b++) A[a][b] += tt * f[a] * f[b];
+                        A[a][6] += tt * f[a] * m[k];
+                    }
+                }
+                for (let a = 0; a < 6; a++) {
+                    A[a][a] += 1e-3;
+                    for (let b = 0; b < 6; b++) {
+                        if (b === a) continue;
+                        const t = A[b][a] / A[a][a];
+                        for (let q = a; q < 7; q++) A[b][q] -= t * A[a][q];
+                    }
+                }
+                c = A.map((d, a) => d[6] / d[a]);
+            }
+            return c;
+        });
+        return (i, r, b) => {
+            const f = co(i), dr = r - tinh(he[0], f), db = b - tinh(he[1], f);
+            return Math.max(Math.abs(dr), Math.abs(db), Math.abs(dr + db));
+        };
+    }
+
+    // Màu giấy tại từng ô nhỏ: chỗ trống lấy đúng giấy ở đó nên nếp nhăn và bóng bị chia hết,
+    // chỗ có mực thì lấy từ giấy trống bên cạnh nên không có quầng xám sau chữ.
+    function nenGiay(anh) {
+        const { width: w, height: h, data } = anh, canh = Math.max(1, Math.max(w, h) / 1000);
+        const nx = Math.max(1, Math.ceil(w / canh)), ny = Math.max(1, Math.ceil(h / canh)), n = nx * ny;
+        const o = new Float32Array(3 * n), dem = new Float32Array(n);
+        for (let y = 0, p = 0; y < h; y++) {
+            const j = nx * Math.min(ny - 1, Math.floor(y * ny / h));
+            for (let x = 0; x < w; x++, p += 4) {
+                const i = j + Math.min(nx - 1, Math.floor(x * nx / w));
+                o[3 * i] += data[p];
+                o[3 * i + 1] += data[p + 1];
+                o[3 * i + 2] += data[p + 2];
+                dem[i]++;
+            }
+        }
+        const tho = new Float32Array(n), sang = new Float32Array(n), kenh = [0, 1, 2].map(() => new Float32Array(n));
+        for (let i = 0; i < n; i++) {
+            for (let k = 0; k < 3; k++) kenh[k][i] = o[3 * i + k] /= dem[i] || 1;
+            tho[i] = (o[3 * i] + o[3 * i + 1] + o[3 * i + 2]) / 3;
+        }
+        for (const s of kenh) moHop(s, nx, ny, 1);
+        for (let i = 0; i < n; i++) sang[i] = (kenh[0][i] + kenh[1][i] + kenh[2][i]) / 3;
+        // Coi cạnh dài là A4: khoảng 3,4 ô mỗi mm.
+        const nho = dongO(sang, nx, ny, 4), lon = dongO(sang, nx, ny, 15);
+        const giua = (ds, ti) => Float32Array.from(ds).sort()[Math.floor(ds.length * ti)];
+        const giay = Math.max(40, giua(lon, 0.85));
+        const sacGiay = sacAnhSang(kenh, sang, tho, nho, 0.4 * giay, nx, ny);
+        const muc = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = Math.max(1, sang[i]);
+            const lech = sacGiay(i, kenh[0][i] / v, kenh[2][i] / v);
+            // Mực là nét mảnh tối hơn giấy sát bên, mảng đậm, hoặc chỗ khác sắc giấy.
+            muc[i] = tho[i] < 0.93 * nho[i] || sang[i] < 0.7 * lon[i] || sang[i] < 0.3 * giay || lech > 0.11 ? 1 : 0;
+        }
+        const rong = cucTri(muc, nx, ny, 1, 1);
+        for (let i = 0; i < n; i++) rong[i] = 1 - rong[i];
+        lapGiay(o, rong, nx, ny);
+        for (let k = 0; k < 3; k++) {
+            const s = kenh[k];
+            for (let i = 0; i < n; i++) s[i] = o[3 * i + k];
+            moHop(s, nx, ny, 1);
+            for (let i = 0; i < n; i++) o[3 * i + k] = 250 / Math.max(0.15 * giay, s[i]);
+        }
+        return { heSo: o, nx, ny };
     }
 
     // Dải nền tối mỏng lọt vào rìa trang do mép giấy cong. Nét mảnh, chữ và khung bảng không bị đụng tới.
@@ -2702,45 +2854,23 @@
             ds.sort((a, b) => a - b);
             return Math.max(60, ds[Math.floor(ds.length * 0.85)]);
         });
-        // Đổi nền từng ô thành hệ số sáng cho ba kênh.
-        const heSo = new Float32Array(nen.length);
-        let sac = new Float32Array(nen.length);
-        // Sắc của giấy lấy ngay cạnh nét, vì máy ảnh ghi giấy trong lòng con dấu hơi khác bên ngoài.
-        let gan = nenO;
-        for (const [banKinh, kieu] of [[3, 1], [3, -1]]) gan = loc(loc(gan, true, banKinh, kieu), false, banKinh, kieu);
-        for (let q = 0; q < nen.length; q += 3) {
-            const t = [0, 1, 2].map(k => gan[q + k] / giay[k]), tb = Math.max(0.01, (t[0] + t[1] + t[2]) / 3);
-            const xa = Math.max(...t) - Math.min(...t) > 0.16 * tb;
-            for (let k = 0; k < 3; k++) sac[q + k] = xa ? 1 : t[k] / tb;
-        }
-        for (let i = 0; i < 2; i++) sac = loc(loc(sac, true, 2, 0), false, 2, 0);
-        for (let q = 0; q < nen.length; q += 3) {
-            const t = [0, 1, 2].map(k => nen[q + k] / giay[k]);
-            const tMax = Math.max(...t), tMin = Math.min(...t);
-            // Bóng gần như không màu. Mảng tô màu thì chỉ nâng sáng, giữ nguyên sắc.
-            const mau = gioiHan(((tMax - tMin) / Math.max(0.01, tMax) - 0.16) / 0.14, 0, 1);
-            for (let k = 0; k < 3; k++) {
-                // Tối hơn 28% giấy là mảng mực đặc, không coi là bóng.
-                heSo[q + k] = 250 / (giay[k] * Math.max(0.28, (t[0] + t[1] + t[2]) / 3 * sac[q + k] * (1 - mau) + tMax * mau));
-            }
-        }
-        lamPhangNepNhan(nenO, heSo, loc);
         const bo = dauRiaToi(nenO, giay, nx, ny);
         dauVienMong(nenO, bo, nx, ny, mepGiay);
+        const { heSo, nx: mx, ny: my } = nenGiay(anh);
         const ra = moiAnh(w, h);
         for (let y = 0, p = 0; y < h; y++) {
-            const v = gioiHan((y + 0.5) * ny / h - 0.5, 0, ny - 1);
+            const v = gioiHan((y + 0.5) * my / h - 0.5, 0, my - 1);
             const j = Math.floor(v), fy = v - j;
-            const hang = 3 * nx * j, duoi = j + 1 < ny ? 3 * nx : 0;
+            const hang = 3 * mx * j, duoi = j + 1 < my ? 3 * mx : 0;
             for (let x = 0; x < w; x++, p += 4) {
-                const u = gioiHan((x + 0.5) * nx / w - 0.5, 0, nx - 1);
+                const u = gioiHan((x + 0.5) * mx / w - 0.5, 0, mx - 1);
                 const i = Math.floor(u), fx = u - i;
                 if (bo[Math.min(ny - 1, Math.floor(y * ny / h)) * nx + Math.min(nx - 1, Math.floor(x * nx / w))]) {
                     ra.data[p] = ra.data[p + 1] = ra.data[p + 2] = 255;
                     ra.data[p + 3] = data[p + 3];
                     continue;
                 }
-                const q = hang + 3 * i, phai = i + 1 < nx ? 3 : 0;
+                const q = hang + 3 * i, phai = i + 1 < mx ? 3 : 0;
                 for (let k = 0; k < 3; k++) {
                     const a = heSo[q + k] * (1 - fx) + heSo[q + phai + k] * fx;
                     const b = heSo[q + duoi + k] * (1 - fx) + heSo[q + duoi + phai + k] * fx;
