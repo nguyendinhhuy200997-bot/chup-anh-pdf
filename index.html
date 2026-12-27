@@ -945,6 +945,64 @@
       border-bottom: var(--vien-manh) solid var(--mau-vien);
     }
 
+    /* Màn xem lại PDF vừa tạo */
+    .hang-luu-xem {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--kc-2);
+    }
+
+    .san-xem-pdf {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
+      display: flex;
+      padding: var(--kc-3);
+      touch-action: pan-x pan-y;
+      overscroll-behavior: contain;
+    }
+
+    .to-xem-pdf {
+      position: relative;
+      flex: 0 0 auto;
+      margin: auto;
+      background-color: #ffffff;
+    }
+
+    .to-xem-pdf img {
+      position: absolute;
+      display: block;
+      max-width: none;
+    }
+
+    .chan-xem-pdf {
+      flex: 0 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--kc-2);
+      padding: var(--kc-3) var(--kc-4);
+      padding-bottom: calc(var(--kc-3) + env(safe-area-inset-bottom, 0px));
+      background-color: var(--mau-be-mat);
+      border-top: var(--vien-manh) solid var(--mau-vien);
+    }
+
+    .chan-xem-pdf .rong-hai {
+      grid-column: span 2;
+    }
+
+    /* Điện thoại xoay ngang: dồn nút một hàng để chừa chỗ cho trang */
+    @media (max-height: 480px) and (orientation: landscape) {
+      .chan-xem-pdf {
+        grid-template-columns: repeat(8, 1fr);
+        padding-top: var(--kc-2);
+      }
+
+      #man-xem-pdf .dau-xem-to {
+        padding-top: var(--kc-1);
+        padding-bottom: var(--kc-1);
+      }
+    }
+
     /* Hộp xác nhận tự vẽ trong trang */
     .nen-hop-thoai {
       position: fixed;
@@ -1074,7 +1132,10 @@
 
       <div class="hang-nut-chinh-cuoi">
         <button id="nut-tao" type="button" class="nut nut-chinh nut-to" disabled>Tạo PDF</button>
-        <button id="nut-luu" type="button" class="nut nut-chinh nut-to an">Lưu PDF</button>
+        <div id="hang-luu-xem" class="hang-luu-xem an">
+          <button id="nut-xem-lai" type="button" class="nut nut-to">Xem lại</button>
+          <button id="nut-luu" type="button" class="nut nut-chinh nut-to an">Lưu PDF</button>
+        </div>
       </div>
     </footer>
   </div>
@@ -1130,6 +1191,25 @@
     </div>
     <div class="san-xem-to">
       <img id="anh-xem-to" class="anh-xem-to" alt="Ảnh trang sau khi căn">
+    </div>
+  </div>
+
+  <!-- Màn hình xem lại PDF vừa tạo -->
+  <div id="man-xem-pdf" class="man-phu an" role="dialog" aria-modal="true" aria-labelledby="tieu-de-xem-pdf">
+    <div class="dau-xem-to">
+      <h2 id="tieu-de-xem-pdf" class="tieu-de-chinh-goc" aria-live="polite">Xem lại PDF</h2>
+      <button id="nut-dong-xem-pdf" type="button" class="nut">Đóng</button>
+    </div>
+    <div id="san-xem-pdf" class="san-xem-pdf" tabindex="0" aria-label="Trang PDF, chụm hai ngón để phóng to">
+      <div id="to-xem-pdf" class="to-xem-pdf"><img id="anh-xem-pdf" alt=""></div>
+    </div>
+    <div class="chan-xem-pdf">
+      <button id="nut-pdf-truoc" type="button" class="nut">Trước</button>
+      <button id="nut-pdf-nho" type="button" class="nut" aria-label="Thu nhỏ">−</button>
+      <button id="nut-pdf-to" type="button" class="nut" aria-label="Phóng to">+</button>
+      <button id="nut-pdf-sau" type="button" class="nut">Sau</button>
+      <button id="nut-pdf-sua" type="button" class="nut rong-hai">Quay lại sửa</button>
+      <button id="nut-pdf-luu" type="button" class="nut nut-chinh rong-hai">Lưu PDF</button>
     </div>
   </div>
 
@@ -2506,7 +2586,7 @@
 
     // Viền mặt bàn rất mỏng còn sót khi mép giấy hơi cong: tối hoặc ngả màu hơn giấy ngay bên trong, trên một
     // đoạn dài của mép. Con dấu giáp lai, chữ và đường khung bảng chạm mép không đủ các điều kiện này.
-    function dauVienMong(nenO, bo, nx, ny) {
+    function dauVienMong(nenO, bo, nx, ny, mepGiay) {
         const SAU = 11, DAI = 25;
         const mau = i => {
             const r = nenO[3 * i], g = nenO[3 * i + 1], b = nenO[3 * i + 2], cao = Math.max(r, g, b, 1);
@@ -2518,7 +2598,7 @@
         ]) {
             if (rong < 60 || dai < 2 * DAI) continue;
             const sau = new Int32Array(dai);
-            let chac = 0;
+            let chac = 0, toi = 0;
             for (let t = 0; t < dai; t++) {
                 const trong = [];
                 for (let s = SAU + 1; s < SAU + 12; s++) trong.push(mau(o(t, s)));
@@ -2530,12 +2610,21 @@
                     if (v > sang * 0.95 && a < am + 0.04) break;
                 }
                 // Đỏ con dấu: kênh đỏ tách hẳn khỏi lục và lam; gỗ, bìa thì ba kênh giảm dần.
+                if (ngoai[0] < sang * 0.88) toi++;
                 if (ngoai[2]) { sau[t] = -1; continue; }
                 if (s === SAU) { sau[t] = t < 4 || t > dai - 5 ? 2 : -1; continue; }
                 sau[t] = s;
                 if (ngoai[1] > am + 0.05 || (s >= 2 && ngoai[0] < sang * 0.85)) chac++;
             }
-            if (chac < DAI) continue;
+            // Trang tự căn theo mép giấy: vệt tối bất kỳ màu nào ngay mép cũng là mặt bàn. Trang cắt tay
+            // hoặc cắt theo bảng kẻ thì không, vì đó có thể là đường khung bảng.
+            if (chac < DAI && !(mepGiay && toi >= DAI)) continue;
+            // Con dấu chạm mép chỉ cắt qua mép một đoạn ngắn; đoạn ngả đỏ dài hơn 8 mm là mặt bàn.
+            for (let t = 0, dau = 0; mepGiay && t <= dai; t++) {
+                if (t < dai && sau[t] === -1) continue;
+                if (t - dau >= 13) for (let v = dau; v < t; v++) sau[v] = 1;
+                dau = t + 1;
+            }
             for (let t = 0; t < dai; t++) {
                 // Lấy độ sâu lớn nhất ngay cạnh, để không sót răng cưa.
                 const d = Math.max(sau[t], sau[Math.max(0, t - 1)], sau[Math.min(dai - 1, t + 1)]);
@@ -2544,7 +2633,7 @@
         }
     }
 
-    function lamRoNen(anh, kieu = "mau", phong = 1) {
+    function lamRoNen(anh, kieu = "mau", phong = 1, mepGiay = false) {
         if (!laAnh(anh)) throw new Error("Ảnh làm rõ nền chưa hợp lệ.");
         const { width: w, height: h, data } = anh;
         // Khử bóng: ước lượng màu giấy tại từng ô rồi chia. Phép đóng (nở rồi co) bỏ nét mực
@@ -2637,7 +2726,7 @@
         }
         lamPhangNepNhan(nenO, heSo, loc);
         const bo = dauRiaToi(nenO, giay, nx, ny);
-        dauVienMong(nenO, bo, nx, ny);
+        dauVienMong(nenO, bo, nx, ny, mepGiay);
         const ra = moiAnh(w, h);
         for (let y = 0, p = 0; y < h; y++) {
             const v = gioiHan((y + 0.5) * ny / h - 0.5, 0, ny - 1);
@@ -2941,6 +3030,12 @@
   }
 
   // Đổi chỗ rongMm/caoMm và tọa độ vùng đặt ảnh khi xoay 90° theo chiều kim đồng hồ
+  function luiGocVaoTrong(goc, tyLe) {
+    const tx = goc.reduce((t, g) => t + g.x, 0) / 4;
+    const ty = goc.reduce((t, g) => t + g.y, 0) / 4;
+    return goc.map((g) => ({ x: g.x + (tx - g.x) * tyLe, y: g.y + (ty - g.y) * tyLe }));
+  }
+
   function xoayBoCuc(boCuc, soLan) {
     let rongMm = boCuc.rongMm;
     let caoMm = boCuc.caoMm;
@@ -3157,6 +3252,7 @@
     if (!pdfHienTai) return;
     pdfHienTai = null;
     elNutLuu.classList.add("an");
+    elHangLuuXem.classList.add("an");
     if (coNhac) {
       hienThongBao(
         "Nội dung hoặc tuỳ chọn đã thay đổi. Anh/chị hãy bấm Tạo PDF lại.",
@@ -3222,7 +3318,7 @@
       const kqNet = XL.danhGiaNet(anhXem);
       let anhHien = anhXem;
       if (kieuNen !== "goc") {
-        anhHien = XL.lamRoNen(anhHien, kieuNen);
+        anhHien = XL.lamRoNen(anhHien, kieuNen, 1, trang.tt === "da_can");
       }
       if (trang.xoay > 0) {
         anhHien = XL.xoay90(anhHien, trang.xoay);
@@ -3627,6 +3723,8 @@
 
     elNutLuu.classList.toggle("an", !pdfHienTai || dangTaoPdf);
     elNutLuu.disabled = dangLuuPdf || !pdfHienTai || dangTaoPdf;
+    elHangLuuXem.classList.toggle("an", !pdfHienTai || dangTaoPdf);
+    elNutPdfLuu.disabled = elNutLuu.disabled;
 
     elChupAnh.disabled = dangTaoPdf;
     elChonAnh.disabled = dangTaoPdf;
@@ -3767,7 +3865,7 @@
         );
       }
       if (phien !== phienXemTo || elManXemTo.classList.contains("an")) return;
-      if (kieuNen !== "goc") anhHien = XL.lamRoNen(anhHien, kieuNen);
+      if (kieuNen !== "goc") anhHien = XL.lamRoNen(anhHien, kieuNen, 1, trang.tt === "da_can");
       if (trang.xoay > 0) anhHien = XL.xoay90(anhHien, trang.xoay);
       elAnhXemTo.src = rgbaThanhDataUrl(anhHien, 1200, 0.88);
     } catch (_) {
@@ -4171,6 +4269,7 @@
 
     const tong = danhSach.length;
     const banSaoTrang = danhSach.slice();
+    const trangPdf = [];
 
     try {
       const pdf = new XL.TaoPdf();
@@ -4200,7 +4299,10 @@
           const dungGoc =
             (trang.tt === "da_can" || trang.tt === "da_chinh") && trang.goc;
           const gocChoKho = dungGoc ? chuanHoaGoc(trang.goc, cw, ch) : null;
-          const gocNan = gocChoKho || bonGocAnh(cw, ch);
+          // Trang tự căn: lùi vào khoảng 0,3 mm để không dính viền mặt bàn ở mép giấy
+          const gocNan = !gocChoKho
+            ? bonGocAnh(cw, ch)
+            : trang.tt === "da_can" ? luiGocVaoTrong(gocChoKho, 0.003) : gocChoKho;
 
           const boCuc = XL.chonKhoGiay(gocChoKho, cw, ch, khoGiay);
           const { rongRa, caoRa } = XL.kichThuocRa(gocNan, boCuc.vung);
@@ -4215,7 +4317,7 @@
           if (yeuCauDungTao) break;
 
           if (kieuNen !== "goc") {
-            anh = XL.lamRoNen(anh, kieuNen, rongRa / Math.max(1, Math.hypot(gocNan[1].x - gocNan[0].x, gocNan[1].y - gocNan[0].y)));
+            anh = XL.lamRoNen(anh, kieuNen, rongRa / Math.max(1, Math.hypot(gocNan[1].x - gocNan[0].x, gocNan[1].y - gocNan[0].y)), trang.tt === "da_can");
           }
           if (trang.xoay > 0) {
             anh = XL.xoay90(anh, trang.xoay);
@@ -4237,6 +4339,12 @@
           const boCucXoay = xoayBoCuc(boCuc, trang.xoay);
 
           await pdf.themTrang(jpegBytes, rongAnh, caoAnh, {
+            rongMm: boCucXoay.rongMm,
+            caoMm: boCucXoay.caoMm,
+            vung: boCucXoay.vung
+          });
+          trangPdf.push({
+            blob: jpegBlob,
             rongMm: boCucXoay.rongMm,
             caoMm: boCucXoay.caoMm,
             vung: boCucXoay.vung
@@ -4269,10 +4377,10 @@
       const tenSach = XL.lamSachTen(tenNhap);
       const pdfBlob = await pdf.ketThuc(tenSach);
 
-      pdfHienTai = { ten: tenSach, blob: pdfBlob };
+      pdfHienTai = { ten: tenSach, blob: pdfBlob, trang: trangPdf };
       const soMb = (pdfBlob.size / (1024 * 1024)).toFixed(2) + " MB";
       hienThongBao(
-        "Đã tạo xong PDF (" + tong + " trang, " + soMb + "). Anh/chị bấm Lưu PDF để lưu tệp.",
+        "Đã tạo xong PDF (" + tong + " trang, " + soMb + "). Bấm Lưu PDF để lưu, Xem lại để kiểm tra từng trang.",
         "thanh_cong"
       );
     } catch (err) {
@@ -4289,6 +4397,145 @@
       veToanBoDanhSach();
       capNhatDieuKhienCuoi();
     }
+  }
+
+  // === XEM LẠI PDF VỪA TẠO ===
+  // Hiện đúng các ảnh đã đưa vào PDF, mỗi lúc một trang để điện thoại không hết bộ nhớ.
+  const elHangLuuXem = document.getElementById("hang-luu-xem");
+  const elNutXemLai = document.getElementById("nut-xem-lai");
+  const elManXemPdf = document.getElementById("man-xem-pdf");
+  const elTieuDeXemPdf = document.getElementById("tieu-de-xem-pdf");
+  const elSanXemPdf = document.getElementById("san-xem-pdf");
+  const elToXemPdf = document.getElementById("to-xem-pdf");
+  const elAnhXemPdf = document.getElementById("anh-xem-pdf");
+  const elNutPdfTruoc = document.getElementById("nut-pdf-truoc");
+  const elNutPdfSau = document.getElementById("nut-pdf-sau");
+  const elNutPdfNho = document.getElementById("nut-pdf-nho");
+  const elNutPdfTo = document.getElementById("nut-pdf-to");
+  const elNutPdfLuu = document.getElementById("nut-pdf-luu");
+  const PHONG_TOI_DA = 6;
+  const xemPdf = { trang: null, so: 0, phong: 1, url: "", chum: null, coLichSu: false };
+
+  function boTriXemPdf(tam) {
+    const t = xemPdf.trang && xemPdf.trang[xemPdf.so];
+    if (!t) return;
+    const san = elSanXemPdf;
+    const kieu = getComputedStyle(san);
+    const le = parseFloat(kieu.paddingLeft);
+    const rongSan = Math.max(80, san.clientWidth - 2 * le);
+    const caoSan = Math.max(80, san.clientHeight - 2 * le);
+    const khung = san.getBoundingClientRect();
+    const x = tam ? tam.x : khung.left + khung.width / 2;
+    const y = tam ? tam.y : khung.top + khung.height / 2;
+    const cu = elToXemPdf.getBoundingClientRect();
+    const tx = cu.width ? (x - cu.left) / cu.width : 0.5;
+    const ty = cu.height ? (y - cu.top) / cu.height : 0.5;
+    const mm = Math.min(rongSan / t.rongMm, caoSan / t.caoMm) * xemPdf.phong;
+    elToXemPdf.style.width = t.rongMm * mm + "px";
+    elToXemPdf.style.height = t.caoMm * mm + "px";
+    elAnhXemPdf.style.left = (t.vung.x / t.rongMm) * 100 + "%";
+    elAnhXemPdf.style.top = (t.vung.y / t.caoMm) * 100 + "%";
+    elAnhXemPdf.style.width = (t.vung.rong / t.rongMm) * 100 + "%";
+    elAnhXemPdf.style.height = (t.vung.cao / t.caoMm) * 100 + "%";
+    // Giữ nguyên điểm đang nhìn khi phóng to, thu nhỏ
+    const moi = elToXemPdf.getBoundingClientRect();
+    san.scrollLeft += moi.left + tx * moi.width - x;
+    san.scrollTop += moi.top + ty * moi.height - y;
+    elNutPdfNho.disabled = xemPdf.phong <= 1;
+    elNutPdfTo.disabled = xemPdf.phong >= PHONG_TOI_DA;
+  }
+
+  function phongXemPdf(muc, tam) {
+    xemPdf.phong = Math.min(PHONG_TOI_DA, Math.max(1, muc));
+    boTriXemPdf(tam);
+  }
+
+  function hienTrangXemPdf(so) {
+    if (!xemPdf.trang || so < 0 || so >= xemPdf.trang.length) return;
+    if (xemPdf.url) URL.revokeObjectURL(xemPdf.url);
+    xemPdf.so = so;
+    xemPdf.phong = 1;
+    xemPdf.url = URL.createObjectURL(xemPdf.trang[so].blob);
+    elAnhXemPdf.src = xemPdf.url;
+    elAnhXemPdf.alt = "Trang " + (so + 1) + " trong tệp PDF";
+    elTieuDeXemPdf.textContent = "Trang " + (so + 1) + "/" + xemPdf.trang.length;
+    elNutPdfTruoc.disabled = so === 0;
+    elNutPdfSau.disabled = so === xemPdf.trang.length - 1;
+    boTriXemPdf();
+  }
+
+  function moXemPdf() {
+    if (!pdfHienTai || dangTaoPdf || xemPdf.trang) return;
+    xemPdf.trang = pdfHienTai.trang;
+    elManXemPdf.classList.remove("an");
+    document.body.classList.add("khoa-cuon");
+    hienTrangXemPdf(0);
+    document.getElementById("nut-dong-xem-pdf").focus();
+    // Nút Back của điện thoại chỉ đóng màn này, không rời trang làm mất ảnh
+    try {
+      history.pushState({ xemPdf: true }, "");
+      xemPdf.coLichSu = true;
+    } catch (_) {
+      xemPdf.coLichSu = false;
+    }
+  }
+
+  function dongXemPdf(tuNutBack) {
+    if (!xemPdf.trang) return;
+    xemPdf.trang = null;
+    xemPdf.chum = null;
+    elManXemPdf.classList.add("an");
+    elAnhXemPdf.removeAttribute("src");
+    if (xemPdf.url) URL.revokeObjectURL(xemPdf.url);
+    xemPdf.url = "";
+    document.body.classList.remove("khoa-cuon");
+    elNutXemLai.focus({ preventScroll: true });
+    if (xemPdf.coLichSu && tuNutBack !== true) history.back();
+    xemPdf.coLichSu = false;
+  }
+
+  function ganSuKienXemPdf() {
+    elNutXemLai.addEventListener("click", moXemPdf);
+    document.getElementById("nut-dong-xem-pdf").addEventListener("click", () => dongXemPdf());
+    document.getElementById("nut-pdf-sua").addEventListener("click", () => {
+      dongXemPdf();
+      elDanhSach.scrollIntoView({ block: "start" });
+    });
+    elNutPdfLuu.addEventListener("click", () => elNutLuu.click());
+    elNutPdfTruoc.addEventListener("click", () => hienTrangXemPdf(xemPdf.so - 1));
+    elNutPdfSau.addEventListener("click", () => hienTrangXemPdf(xemPdf.so + 1));
+    elNutPdfNho.addEventListener("click", () => phongXemPdf(xemPdf.phong / 1.6));
+    elNutPdfTo.addEventListener("click", () => phongXemPdf(xemPdf.phong * 1.6));
+    window.addEventListener("popstate", () => dongXemPdf(true));
+    window.addEventListener("resize", () => boTriXemPdf());
+
+    const haiNgon = (e) => {
+      const a = e.touches[0];
+      const b = e.touches[1];
+      return {
+        cach: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+        tam: { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }
+      };
+    };
+    elSanXemPdf.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      xemPdf.chum = { cach: haiNgon(e).cach, phong: xemPdf.phong };
+    }, { passive: false });
+    elSanXemPdf.addEventListener("touchmove", (e) => {
+      if (!xemPdf.chum || e.touches.length !== 2) return;
+      e.preventDefault();
+      const n = haiNgon(e);
+      phongXemPdf((xemPdf.chum.phong * n.cach) / xemPdf.chum.cach, n.tam);
+    }, { passive: false });
+    const hetChum = () => { xemPdf.chum = null; };
+    elSanXemPdf.addEventListener("touchend", hetChum);
+    elSanXemPdf.addEventListener("touchcancel", hetChum);
+    // Safari trên iPhone: chặn phóng cả trang khi chụm trong màn này
+    elManXemPdf.addEventListener("gesturestart", (e) => e.preventDefault());
+    elSanXemPdf.addEventListener("dblclick", (e) => {
+      phongXemPdf(xemPdf.phong > 1 ? 1 : 2.5, { x: e.clientX, y: e.clientY });
+    });
   }
 
   // === CHỤP BẰNG CAMERA TRONG TRANG ===
@@ -4480,6 +4727,7 @@
       try {
         await luuPdf(pdfHienTai.ten, pdfHienTai.blob);
       } catch (err) {
+        dongXemPdf();
         hienThongBao(
           "Không lưu được tệp: " + thongBaoLoi(err) + ". PDF vẫn còn, anh/chị hãy thử lại.",
           "loi"
@@ -4490,6 +4738,7 @@
       }
     });
 
+    ganSuKienXemPdf();
     ganSuKienChamGoc();
     elNutDungGoc.addEventListener("click", luuBonGocDaChinh);
     elNutGiuNguyenGoc.addEventListener("click", giuNguyenTuChinhGoc);
@@ -4514,6 +4763,8 @@
       if (e.key !== "Escape") return;
       if (!elHopXacNhan.classList.contains("an")) {
         dongHopXacNhanXoa();
+      } else if (xemPdf.trang) {
+        dongXemPdf();
       } else if (!elManXemTo.classList.contains("an")) {
         dongXemTo();
       } else if (chinhGoc.mo) {
